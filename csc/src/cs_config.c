@@ -62,6 +62,99 @@ void cs_config_tmc1_softfifo() {
 	return ;
 }
 
+void tpiuReset(){
+	tpiu = (volatile TPIU_interface *) cs_register(Tpiu);
+	//scp -r patrick@10.210.1.134:TPAw0v .
+	tpiu->lock_access = 0xc5acce55; // unlock TPIU
+	tpiu->cur_port_size = 0x00000000; //set port size to 32 bits
+	tpiu->tpiu_exctl_out_port=0x0; // enable TPIU output port for fpga??? this sets the clock source
+	tpiu->formatter_flush_ctrl=0x0000;
+	//tpiu->formatter_flush_ctrl=0x190;
+	tpiu->cur_test_pattern_mode=0x00000; //test pattern mode of PATF0
+	// tpiu->lock_access = 0x00000000;
+    munmap((void *)tpiu, sizeof(TPIU_interface));
+
+}
+
+void cs_config_SRAM_mod() {
+	printf("Trace data path: TMC1 -> TMC2 -> SRAM.\n\n");
+
+	etms[0] = (volatile ETM_interface *) cs_register(A53_0_etm);
+	etms[1] = (volatile ETM_interface *) cs_register(A53_1_etm);
+	etms[2] = (volatile ETM_interface *) cs_register(A53_2_etm);
+	etms[3] = (volatile ETM_interface *) cs_register(A53_3_etm);
+    funnel1 = (volatile Funnel_interface *) cs_register(Funnel1);
+    funnel2 = (volatile Funnel_interface *) cs_register(Funnel2);
+    tmc1 = (volatile TMC_interface *) cs_register(Tmc1);
+    tmc2 = (volatile TMC_interface *) cs_register(Tmc2);
+    tmc3 = (volatile TMC_interface *) cs_register(Tmc3);
+	tpiu = (volatile TPIU_interface *) cs_register(Tpiu);
+	replicator = (volatile Replicator_interface *) cs_register(Replic);
+
+	// We are not using TPIU, so let Replicator discard all transactions directing to TPIU
+	// on ZCU102, TPIU is not powered by default. To power, connect jumper J88 on board
+	replicator->lock_access = 0xc5acce55;
+	replicator->id_filter_atb_master_p_1 = 0x00;
+	replicator->id_filter_atb_master_p_0= 0xff;
+	munmap((void *)replicator, sizeof(Replicator_interface));
+
+	
+	//scp -r patrick@10.210.1.134:TPAw0v .
+	tpiu->lock_access = 0xc5acce55; // unlock TPIU
+	tpiu->cur_port_size = 0x80000000; //set port size to 32 bits
+	tpiu->tpiu_exctl_out_port=0x1; // enable TPIU output port for fpga??? this sets the clock source
+	//tpiu->formatter_flush_ctrl=0x1230;
+	//tpiu->formatter_flush_ctrl=0x190;
+	tpiu->formatter_flush_ctrl=0x0002;
+	// tpiu->cur_test_pattern_mode=0x20008;
+
+	//tpiu->cur_test_pattern_mode=0x20008; //test pattern mode of PATF0
+    munmap((void *)tpiu, sizeof(TPIU_interface));
+
+	funnel_unlock(funnel1);
+	funnel_unlock(funnel2);
+	funnel_config_port(funnel1, 0xff, 0);
+	funnel_config_port(funnel2, 0xff, 0);
+	munmap((void *)funnel1, sizeof(Funnel_interface));
+	munmap((void *)funnel2, sizeof(Funnel_interface));
+
+	tmc_unlock(tmc1);
+	tmc_unlock(tmc2);
+	tmc_unlock(tmc3);
+
+	tmc_disable(tmc1);
+	tmc_disable(tmc2);	
+	tmc_disable(tmc3);
+
+
+	tmc_set_mode(tmc1, Hard);
+	tmc_set_mode(tmc2, Hard);
+	// tmc_set_mode(tmc2, Circular);
+	// tmc_set_mode(tmc2, Hard);
+	// tmc_set_mode(tmc3, Circular);
+	
+	// enable formatter and trigger, trigger is not used though in this config
+	// whenever more than one core is being traced. The formatter is a must
+	tmc1->formatter_flush_ctrl = 0x3;
+	tmc2->formatter_flush_ctrl = 0x3;
+	tmc3->formatter_flush_ctrl = 0x3;
+ 
+    tmc1->buf_level_water_mark = 0x0;
+	tmc2->buf_level_water_mark = 0x0;
+   
+	tmc_set_axi(tmc1, 0xf);
+	tmc_set_axi(tmc2, 0xf);
+	// tmc_set_axi(tmc3, 0xf);
+
+	tmc_enable(tmc1);
+	tmc_enable(tmc2);
+	// tmc_enable(tmc3);
+
+
+	//munmap((void *)tmc1, sizeof(TMC_interface));
+
+	return ;
+}
 
 void cs_config_SRAM() {
 	printf("Trace data path: TMC1 -> TMC2 -> SRAM.\n\n");
